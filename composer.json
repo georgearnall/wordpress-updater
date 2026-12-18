@@ -1,0 +1,33 @@
+{
+    "name": "georgearnall/wordpress-updater",
+    "description": "Offers WordPress plugin updates from a private update server, for plugins that aren't on wordpress.org.",
+    "type": "library",
+    "license": "proprietary",
+    "prefer-stable": true,
+    "require": {
+        "php": ">=8.4"
+    },
+    "require-dev": {
+        "brain/monkey": "^2.6",
+        "phpunit/phpunit": "^12.5"
+    },
+    "autoload": {
+        "psr-4": {
+            "Garnall\\Updater\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Garnall\\Updater\\Tests\\": "tests/"
+        }
+    },
+    "scripts": {
+        "test": "phpunit"
+    },
+    "config": {
+        "sort-packages": true,
+        "platform": {
+            "php": "8.4"
+        }
+    }
+}
