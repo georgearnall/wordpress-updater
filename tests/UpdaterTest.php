@@ -447,7 +447,7 @@ class UpdaterTest extends TestCase
             ->plugin_api_call(false, 'plugin_information', (object) ['slug' => self::SLUG]);
 
         $this->assertSame('Configured Name', $info->name);
-        $this->assertSame('Configured Author', $info->author);
+        $this->assertSame('<a href="https://author.example">Configured Author</a>', $info->author, 'linked, as the modal shows it');
         $this->assertSame('https://author.example', $info->author_profile);
     }
 
@@ -464,8 +464,18 @@ class UpdaterTest extends TestCase
         $info = $this->updater()->plugin_api_call(false, 'plugin_information', (object) ['slug' => self::SLUG]);
 
         $this->assertSame('Header Name', $info->name);
-        $this->assertSame('Header Author', $info->author);
+        $this->assertSame('<a href="https://header.example">Header Author</a>', $info->author);
         $this->assertSame('https://header.example', $info->author_profile);
+    }
+
+    public function test_an_author_without_a_link_is_escaped_text(): void
+    {
+        $this->serverReturns('3.0.0');
+
+        $info = $this->updater('2.1.0', self::BASENAME, ['author' => 'A & B <i>'])
+            ->plugin_api_call(false, 'plugin_information', (object) ['slug' => self::SLUG]);
+
+        $this->assertSame(htmlspecialchars('A & B <i>', ENT_QUOTES), $info->author);
     }
 
     public function test_plugin_information_never_shows_the_servers_name_or_author(): void
