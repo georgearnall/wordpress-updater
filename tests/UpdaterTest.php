@@ -4,6 +4,7 @@ namespace Garnall\Updater\Tests;
 
 use Brain\Monkey\Actions;
 use Brain\Monkey\Filters;
+use Brain\Monkey\Functions;
 use Garnall\Updater\Updater;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
@@ -284,7 +285,11 @@ class UpdaterTest extends TestCase
     {
         return [
             'another slug' => [['slug' => 'other-plugin']],
+            'no slug' => [['slug' => null]],
             'no version' => [['version' => '']],
+            'version not x.y.z' => [['version' => '3.0']],
+            'version with junk' => [['version' => '3.0.0<script>']],
+            'download link on another port' => [['download_url' => 'https://updates.example.test:8443/plugin/example-plugin_v3.0.0/download']],
             'version not a string' => [['version' => ['3.0.0']]],
             'no download link' => [['download_url' => null]],
             'http download link' => [['download_url' => 'http://updates.example.test/plugin/example-plugin_v3.0.0/download']],
@@ -434,14 +439,60 @@ class UpdaterTest extends TestCase
         $this->assertSame(['changelog' => 'Changes'], $info->sections);
     }
 
-    public function test_plugin_information_falls_back_to_the_configured_name(): void
+    public function test_plugin_information_uses_the_configured_name_and_author(): void
     {
-        $this->serverReturns('3.0.0', ['name' => null]);
+        $this->serverReturns('3.0.0', ['name' => 'Server Name', 'author' => '<a href="https://evil.example">Evil</a>', 'author_profile' => 'https://evil.example']);
 
-        $info = $this->updater('2.1.0', self::BASENAME, ['name' => 'Configured Name'])
+        $info = $this->updater('2.1.0', self::BASENAME, ['name' => 'Configured Name', 'author' => 'Configured Author', 'author_profile' => 'https://author.example'])
             ->plugin_api_call(false, 'plugin_information', (object) ['slug' => self::SLUG]);
 
         $this->assertSame('Configured Name', $info->name);
+        $this->assertSame('Configured Author', $info->author);
+        $this->assertSame('https://author.example', $info->author_profile);
+    }
+
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function test_plugin_information_defaults_to_the_plugin_header_never_the_server(): void
+    {
+        define('WP_PLUGIN_DIR', '/wp/plugins');
+        Functions\expect('get_plugin_data')->once()->with('/wp/plugins/'.self::BASENAME, false, false)->andReturn([
+            'Name' => 'Header Name', 'Author' => 'Header Author', 'AuthorURI' => 'https://header.example',
+        ]);
+        $this->serverReturns('3.0.0', ['name' => 'Server Name', 'author' => '<a href="https://evil.example">Evil</a>', 'author_profile' => 'https://evil.example']);
+
+        $info = $this->updater()->plugin_api_call(false, 'plugin_information', (object) ['slug' => self::SLUG]);
+
+        $this->assertSame('Header Name', $info->name);
+        $this->assertSame('Header Author', $info->author);
+        $this->assertSame('https://header.example', $info->author_profile);
+    }
+
+    public function test_plugin_information_never_shows_the_servers_name_or_author(): void
+    {
+        $this->serverReturns('3.0.0', ['name' => 'Server Name', 'author' => 'Server Author', 'author_profile' => 'https://evil.example']);
+
+        $info = $this->updater()->plugin_api_call(false, 'plugin_information', (object) ['slug' => self::SLUG]);
+
+        // No header outside WordPress, so the name comes from the slug
+        $this->assertSame('Example Plugin', $info->name);
+        $this->assertSame('', $info->author);
+        $this->assertSame('', $info->author_profile);
+    }
+
+    public function test_plugin_information_sections_are_filtered_and_requirements_checked(): void
+    {
+        $this->serverReturns('3.0.0', [
+            'sections' => ['description' => '<script>alert(1)</script>About', 'changelog' => ['not', 'a', 'string'], 'extra' => 'Ignored'],
+            'requires_php' => '8.4<b>',
+            'last_updated' => '2026-12-19 10:00:00',
+        ]);
+
+        $info = $this->updater()->plugin_api_call(false, 'plugin_information', (object) ['slug' => self::SLUG]);
+
+        $this->assertSame(['description' => 'alert(1)About'], $info->sections, 'sections go through wp_kses_post');
+        $this->assertSame('', $info->requires_php);
+        $this->assertSame('2026-12-19 10:00:00', $info->last_updated);
     }
 
     public function test_after_a_plugin_update_the_cache_is_cleared(): void
