@@ -29,7 +29,14 @@ class Updater
      */
     public const int CACHE_TTL = 3600;
 
-    private readonly string $name;
+    /** Versions the server may offer: MAJOR.MINOR.PATCH[-prerelease]. */
+    public const string VERSION_PATTERN = '/^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/D';
+
+    private readonly ?string $name;
+
+    private readonly ?string $author;
+
+    private readonly ?string $author_profile;
 
     private readonly string $update_url;
 
@@ -41,12 +48,14 @@ class Updater
      * @param  string  $slug  Update-server slug and plugin folder, e.g. my-plugin.
      * @param  string  $basename  Installed plugin file relative to the plugins dir (plugin_basename()).
      * @param  string  $version  Installed version.
-     * @param  array{update_url: string, key_constant: string, name?: string, homepage?: string}  $options
+     * @param  array{update_url: string, key_constant: string, name?: string, author?: string, author_profile?: string, homepage?: string}  $options
      *
      * Options (the first two are required: without them no update is offered):
      * - update_url: the update server, https only;
      * - key_constant: the wp-config.php constant holding the site key;
-     * - name: shown in "View details" if the server gives none;
+     * - name, author, author_profile: shown in "View details". Each defaults to
+     *   the plugin's own header (Plugin Name, Author, Author URI), never to what
+     *   the server sends;
      * - homepage: the plugin's homepage link in WP admin.
      */
     public function __construct(
@@ -55,7 +64,9 @@ class Updater
         private readonly string $version,
         array $options = [],
     ) {
-        $this->name = (string) ($options['name'] ?? ucwords(str_replace('-', ' ', $slug)));
+        $this->name = isset($options['name']) ? (string) $options['name'] : null;
+        $this->author = isset($options['author']) ? (string) $options['author'] : null;
+        $this->author_profile = isset($options['author_profile']) ? (string) $options['author_profile'] : null;
         $this->update_url = rtrim((string) ($options['update_url'] ?? ''), '/');
         $this->key_constant = (string) ($options['key_constant'] ?? '');
         $this->homepage = (string) ($options['homepage'] ?? '');
@@ -64,7 +75,7 @@ class Updater
     /**
      * Create an updater and hook it into WordPress.
      *
-     * @param  array{update_url: string, key_constant: string, name?: string, homepage?: string}  $options
+     * @param  array{update_url: string, key_constant: string, name?: string, author?: string, author_profile?: string, homepage?: string}  $options
      */
     public static function register(string $slug, string $basename, string $version, array $options = []): self
     {
@@ -127,7 +138,7 @@ class Updater
             'new_version' => $remote['version'],
             'url' => $this->homepage,
             'package' => $remote['download_url'],
-            'requires_php' => $remote['requires_php'] ?? '',
+            'requires_php' => self::version_string($remote['requires_php'] ?? ''),
             'icons' => [],
             'banners' => [],
             'banners_rtl' => [],
@@ -165,22 +176,30 @@ class Updater
             return $result;
         }
 
+        // Name and author are this plugin's own, not the server's, so a bad or
+        // tampered answer can't put its own text and links into wp-admin. Only
+        // the version, link and sections come from the server, and the
+        // sections go through wp_kses_post (WordPress filters them again).
+        $header = $this->plugin_header();
         $res = new stdClass;
-        $res->name = is_string($remote['name'] ?? null) ? $remote['name'] : $this->name;
+        $res->name = $this->name ?? ($header['Name'] ?: ucwords(str_replace('-', ' ', $this->slug)));
         $res->slug = $this->slug;
         $res->version = $remote['version'];
-        $res->author = $remote['author'] ?? '';
-        $res->author_profile = $remote['author_profile'] ?? '';
+        $res->author = $this->author ?? $header['Author'];
+        $res->author_profile = $this->author_profile ?? $header['AuthorURI'];
+        $res->homepage = $this->homepage;
         $res->download_link = $remote['download_url'];
         $res->trunk = $remote['download_url'];
-        $res->requires_php = $remote['requires_php'] ?? '';
-        $res->last_updated = $remote['last_updated'] ?? '';
+        $res->requires_php = self::version_string($remote['requires_php'] ?? '');
+        $res->last_updated = is_string($remote['last_updated'] ?? null)
+            && preg_match('/^\d{4}-\d{2}-\d{2}( \d{2}:\d{2}:\d{2})?$/D', $remote['last_updated']) ? $remote['last_updated'] : '';
         $sections = is_array($remote['sections'] ?? null) ? $remote['sections'] : [];
-        $res->sections = array_filter([
-            'description' => $sections['description'] ?? '',
-            'installation' => $sections['installation'] ?? '',
-            'changelog' => $sections['changelog'] ?? '',
-        ]);
+        $res->sections = [];
+        foreach (['description', 'installation', 'changelog'] as $section) {
+            if (is_string($sections[$section] ?? null) && $sections[$section] !== '') {
+                $res->sections[$section] = wp_kses_post($sections[$section]);
+            }
+        }
 
         return $res;
     }
@@ -254,18 +273,52 @@ class Updater
      */
     private function valid_package(mixed $body): bool
     {
-        if (! is_array($body) || ! is_string($body['version'] ?? null) || $body['version'] === ''
-            || ! is_string($body['download_url'] ?? null) || ($body['slug'] ?? $this->slug) !== $this->slug) {
+        if (! is_array($body)
+            || ! is_string($body['slug'] ?? null) || $body['slug'] !== $this->slug
+            || ! is_string($body['version'] ?? null) || preg_match(self::VERSION_PATTERN, $body['version']) !== 1
+            || ! is_string($body['download_url'] ?? null)) {
             return false;
         }
 
         $link = parse_url($body['download_url']);
+        $server = parse_url($this->update_url);
 
-        return is_array($link)
+        return is_array($link) && is_array($server)
             && strtolower($link['scheme'] ?? '') === 'https'
             && strtolower($link['host'] ?? '') === $this->update_host()
+            && ($link['port'] ?? 443) === ($server['port'] ?? 443)
             && ! isset($link['user'])
             && ! isset($link['pass']);
+    }
+
+    /**
+     * The plugin's own Name, Author and Author URI headers ('' when unknown).
+     *
+     * @return array{Name: string, Author: string, AuthorURI: string}
+     */
+    private function plugin_header(): array
+    {
+        $header = ['Name' => '', 'Author' => '', 'AuthorURI' => ''];
+        if (! function_exists('get_plugin_data') && defined('ABSPATH') && is_file(ABSPATH.'wp-admin/includes/plugin.php')) {
+            require_once ABSPATH.'wp-admin/includes/plugin.php';
+        }
+        if (! function_exists('get_plugin_data') || ! defined('WP_PLUGIN_DIR')) {
+            return $header;
+        }
+
+        // No markup or translation: plain header values
+        $data = get_plugin_data(WP_PLUGIN_DIR.'/'.$this->basename, false, false);
+        foreach ($header as $field => $value) {
+            $header[$field] = is_string($data[$field] ?? null) ? $data[$field] : '';
+        }
+
+        return $header;
+    }
+
+    /** A PHP version requirement such as "8.4", or '' for anything else. */
+    private static function version_string(mixed $value): string
+    {
+        return is_string($value) && preg_match('/^\d+(\.\d+){0,2}$/D', $value) === 1 ? $value : '';
     }
 
     /** The update server's host, or null unless the update URL is https. */
