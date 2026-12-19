@@ -185,8 +185,12 @@ class Updater
         $res->name = $this->name ?? ($header['Name'] ?: ucwords(str_replace('-', ' ', $this->slug)));
         $res->slug = $this->slug;
         $res->version = $remote['version'];
-        $res->author = $this->author ?? $header['Author'];
         $res->author_profile = $this->author_profile ?? $header['AuthorURI'];
+        // The modal shows author as HTML and doesn't link author_profile itself
+        $author = $this->author ?? $header['Author'];
+        $res->author = $author !== '' && $res->author_profile !== ''
+            ? '<a href="'.esc_url($res->author_profile).'">'.esc_html($author).'</a>'
+            : esc_html($author);
         $res->homepage = $this->homepage;
         $res->download_link = $remote['download_url'];
         $res->trunk = $remote['download_url'];

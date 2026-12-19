@@ -21,6 +21,7 @@ abstract class TestCase extends \PHPUnit\Framework\TestCase
         parent::setUp();
         Monkey\setUp();
 
+        Functions\stubEscapeFunctions();
         Functions\stubs([
             'is_wp_error' => fn ($v) => $v instanceof \WP_Error,
             'wp_remote_retrieve_response_code' => fn ($r) => is_array($r) ? $r['response']['code'] : '',
