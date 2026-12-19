@@ -25,6 +25,8 @@ abstract class TestCase extends \PHPUnit\Framework\TestCase
             'is_wp_error' => fn ($v) => $v instanceof \WP_Error,
             'wp_remote_retrieve_response_code' => fn ($r) => is_array($r) ? $r['response']['code'] : '',
             'wp_remote_retrieve_body' => fn ($r) => is_array($r) ? $r['body'] : '',
+            // Stands in for WordPress's HTML filter: tags are stripped, so a test can see it ran
+            'wp_kses_post' => fn ($html) => strip_tags((string) $html),
         ]);
         Functions\when('get_site_transient')->alias(fn ($name) => $this->site_transients[$name]['value'] ?? false);
         Functions\when('set_site_transient')->alias(function ($name, $value, $ttl = 0) {

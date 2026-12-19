@@ -8,7 +8,7 @@ Offers updates in WP admin for WordPress plugins that aren't on wordpress.org, f
 - Offers the update in WP admin (`site_transient_update_plugins`) and fills "View details" (`plugins_api`).
 - Caches each answer, failures included, for an hour, so the server's download links must stay valid for longer than that.
 - Only offers updates to a copy installed in the slug's folder that has a built version (not `0.0.0`).
-- Only uses an answer that is for this slug and whose `download_url` is `https` on the update server's own host. The update URL must be `https`, and redirects are never followed, so the site key can't be sent anywhere else.
+- Only uses an answer that is for this slug, with an `x.y.z[-prerelease]` version and a `download_url` that is `https` on the update server's own host and port. The update URL must be `https`, and redirects are never followed, so the site key can't be sent anywhere else.
 
 ## Use in a plugin
 
@@ -80,7 +80,9 @@ if ( class_exists( \MyPlugin\Vendor\Garnall\Updater\Updater::class ) ) {
         [
             'update_url'   => 'https://updates.example.com', // required, https only
             'key_constant' => 'MY_UPDATE_KEY',               // required: the wp-config.php constant
-            'name'         => 'My Plugin',                   // optional
+            'name'         => 'My Plugin',                   // optional, default: the plugin's Plugin Name header
+            'author'       => 'Me',                          // optional, default: its Author header
+            'author_profile' => 'https://example.com/me',    // optional, default: its Author URI header
             'homepage'     => 'https://example.com',         // optional
         ]
     );
@@ -94,7 +96,6 @@ if ( class_exists( \MyPlugin\Vendor\Garnall\Updater\Updater::class ) ) {
 ```json
 {
     "slug": "my-plugin",
-    "name": "My Plugin",
     "version": "1.2.3",
     "download_url": "https://updates.example.com/…",
     "requires_php": "8.4",
@@ -102,7 +103,9 @@ if ( class_exists( \MyPlugin\Vendor\Garnall\Updater\Updater::class ) ) {
 }
 ```
 
-`version` and `download_url` are required, and `slug`, if given, must match. `download_url` must be `https` on the same host as `update_url`, with no user or password in it.
+`slug`, `version` and `download_url` are required. `slug` must match, and `version` must be `MAJOR.MINOR.PATCH` with an optional `-prerelease`. `download_url` must be `https` on the same host and port as `update_url`, with no user or password in it. Any other answer offers no update.
+
+"View details" shows the plugin's own name, author and author link (the options above, or the plugin's header), never the server's. From the server it takes only the version, the download link, `requires_php` (if it looks like a version), `last_updated` (if it looks like a date) and the `description`, `installation` and `changelog` sections, which go through `wp_kses_post`.
 
 ## Development
 
