@@ -9,7 +9,7 @@
     },
     "require-dev": {
         "brain/monkey": "^2.6",
-        "phpunit/phpunit": "^12.5"
+        "phpunit/phpunit": "^13.0"
     },
     "autoload": {
         "psr-4": {
